@@ -2,7 +2,7 @@
 """한전 경영연구원(KEMRI) 'KEMRI Review' 게시판에서 2026-01-01 이후 새 글을 reports.json에 등록한다.
 게시글 본문의 목차(Issue Paper·Research Activities)를 요약란에 넣고, 원문 PDF는 다운로드 링크만 건다.
 PDF 파일 자체는 내려받지 않는다."""
-import json, re, sys, html, datetime, urllib.request, urllib.parse
+import json, re, sys, time, html, datetime, urllib.request, urllib.parse
 
 START = "2026-01-01"
 BASE = "https://www.kepco.co.kr"
@@ -72,9 +72,23 @@ def make_item(p, lines, fname, fkey, added):
 
 
 def main():
-    posts = parse_list(fetch(LIST_URL))
+    posts, page = [], ""
+    for attempt in range(1, 4):
+        try:
+            page = fetch(LIST_URL)
+            posts = parse_list(page)
+        except Exception as e:
+            page = "요청 오류: %r" % e
+            posts = []
+        if posts:
+            break
+        print("목록 파싱 실패 (시도 %d/3, 응답 %d자): %s" % (attempt, len(page), re.sub(r"\s+", " ", page)[:300]))
+        if attempt < 3:
+            time.sleep(10 * attempt)
     if not posts:
-        print("목록 파싱 실패"); sys.exit(1)
+        # 사이트 일시 차단 등으로 간헐 실패하므로 경고만 남기고 정상 종료(다음 실행에서 재시도)
+        print("::warning::KEMRI 목록 파싱 3회 실패 - 이번 실행은 건너뜀")
+        return
     data = json.load(open("reports.json", encoding="utf-8"))
     items = data["items"]
     have = {i["id"] for i in items}
